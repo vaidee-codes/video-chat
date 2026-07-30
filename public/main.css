@@ -83,8 +83,37 @@ div#videos {
 
 div#videos > video {
     background: black;
-    width: 640px;
-    height: 100%;
+    width: 100%;
+    max-width: 640px;
+    height: auto;
+    aspect-ratio: 4 / 3;
     display: block;
-    margin: 1em;
+    margin: 1em 0;
+}
+
+#currentRoom {
+    display: block;
+    margin: 0.5em 0;
+    word-break: break-all;
+}
+
+@media (max-width: 600px) {
+    div#videos {
+        flex-direction: column;
+    }
+
+    div#videos > video {
+        max-width: 100%;
+        margin: 0.5em 0;
+    }
+
+    #buttons {
+        display: flex;
+        flex-direction: column;
+    }
+
+    #buttons .mdc-button {
+        width: 100%;
+        margin: 0.25em 0;
+    }
 }

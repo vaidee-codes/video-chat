@@ -1,6 +1,6 @@
 {
   "projects": {
     "default": "fir-rtc-89b99",
-    "DEv": "crimsonvideo"
+    "dev": "crimsonvideo"
   }
 }

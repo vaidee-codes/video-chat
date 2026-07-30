@@ -1,4 +1,6 @@
-mdc.ripple.MDCRipple.attachTo(document.querySelector('.mdc-button'));
+document.querySelectorAll('.mdc-button').forEach((button) => {
+  mdc.ripple.MDCRipple.attachTo(button);
+});
 
 const configuration = {
   iceServers: [
@@ -24,13 +26,20 @@ function init() {
   document.querySelector('#createBtn').addEventListener('click', createRoom);
   document.querySelector('#joinBtn').addEventListener('click', joinRoom);
   roomDialog = new mdc.dialog.MDCDialog(document.querySelector('#room-dialog'));
+  new mdc.textField.MDCTextField(document.querySelector('.mdc-text-field'));
+}
+
+function showError(message) {
+  const roomLabel = document.querySelector('#currentRoom');
+  roomLabel.innerText = message;
+  roomLabel.style.color = '#d32f2f';
 }
 
 async function createRoom() {
   document.querySelector('#createBtn').disabled = true;
   document.querySelector('#joinBtn').disabled = true;
   const db = firebase.firestore();
-  const roomRef = await db.collection('rooms').doc();
+  const roomRef = db.collection('rooms').doc();
 
   console.log('Create PeerConnection with configuration: ', configuration);
   peerConnection = new RTCPeerConnection(configuration);
@@ -83,7 +92,7 @@ async function createRoom() {
   // Listening for remote session description below
   roomRef.onSnapshot(async snapshot => {
     const data = snapshot.data();
-    if (!peerConnection.currentRemoteDescription && data && data.answer) {
+    if (!peerConnection.remoteDescription && data && data.answer) {
       console.log('Got remote description: ', data.answer);
       const rtcSessionDescription = new RTCSessionDescription(data.answer);
       await peerConnection.setRemoteDescription(rtcSessionDescription);
@@ -110,7 +119,13 @@ function joinRoom() {
 
   document.querySelector('#confirmJoinBtn').
       addEventListener('click', async () => {
-        roomId = document.querySelector('#room-id').value;
+        roomId = document.querySelector('#room-id').value.trim();
+        if (!roomId) {
+          showError('Please enter a room ID.');
+          document.querySelector('#createBtn').disabled = false;
+          document.querySelector('#joinBtn').disabled = false;
+          return;
+        }
         console.log('Join room: ', roomId);
         document.querySelector(
             '#currentRoom').innerText = `Current room is ${roomId} - You are the callee!`;
@@ -125,85 +140,97 @@ async function joinRoomById(roomId) {
   const roomSnapshot = await roomRef.get();
   console.log('Got room:', roomSnapshot.exists);
 
-  if (roomSnapshot.exists) {
-    console.log('Create PeerConnection with configuration: ', configuration);
-    peerConnection = new RTCPeerConnection(configuration);
-    registerPeerConnectionListeners();
-    localStream.getTracks().forEach(track => {
-      peerConnection.addTrack(track, localStream);
-    });
-
-    // Code for collecting ICE candidates below
-    const calleeCandidatesCollection = roomRef.collection('calleeCandidates');
-    peerConnection.addEventListener('icecandidate', event => {
-      if (!event.candidate) {
-        console.log('Got final candidate!');
-        return;
-      }
-      console.log('Got candidate: ', event.candidate);
-      calleeCandidatesCollection.add(event.candidate.toJSON());
-    });
-    // Code for collecting ICE candidates above
-
-    peerConnection.addEventListener('track', event => {
-      console.log('Got remote track:', event.streams[0]);
-      event.streams[0].getTracks().forEach(track => {
-        console.log('Add a track to the remoteStream:', track);
-        remoteStream.addTrack(track);
-      });
-    });
-
-    // Code for creating SDP answer below
-    const offer = roomSnapshot.data().offer;
-    console.log('Got offer:', offer);
-    await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
-    const answer = await peerConnection.createAnswer();
-    console.log('Created answer:', answer);
-    await peerConnection.setLocalDescription(answer);
-
-    const roomWithAnswer = {
-      answer: {
-        type: answer.type,
-        sdp: answer.sdp,
-      },
-    };
-    await roomRef.update(roomWithAnswer);
-    // Code for creating SDP answer above
-
-    // Listening for remote ICE candidates below
-    roomRef.collection('callerCandidates').onSnapshot(snapshot => {
-      snapshot.docChanges().forEach(async change => {
-        if (change.type === 'added') {
-          let data = change.doc.data();
-          console.log(`Got new remote ICE candidate: ${JSON.stringify(data)}`);
-          await peerConnection.addIceCandidate(new RTCIceCandidate(data));
-        }
-      });
-    });
-    // Listening for remote ICE candidates above
+  if (!roomSnapshot.exists) {
+    showError(`Room "${roomId}" does not exist. Check the ID and try again.`);
+    document.querySelector('#createBtn').disabled = false;
+    document.querySelector('#joinBtn').disabled = false;
+    return;
   }
+
+  console.log('Create PeerConnection with configuration: ', configuration);
+  peerConnection = new RTCPeerConnection(configuration);
+  registerPeerConnectionListeners();
+  localStream.getTracks().forEach(track => {
+    peerConnection.addTrack(track, localStream);
+  });
+
+  // Code for collecting ICE candidates below
+  const calleeCandidatesCollection = roomRef.collection('calleeCandidates');
+  peerConnection.addEventListener('icecandidate', event => {
+    if (!event.candidate) {
+      console.log('Got final candidate!');
+      return;
+    }
+    console.log('Got candidate: ', event.candidate);
+    calleeCandidatesCollection.add(event.candidate.toJSON());
+  });
+  // Code for collecting ICE candidates above
+
+  peerConnection.addEventListener('track', event => {
+    console.log('Got remote track:', event.streams[0]);
+    event.streams[0].getTracks().forEach(track => {
+      console.log('Add a track to the remoteStream:', track);
+      remoteStream.addTrack(track);
+    });
+  });
+
+  // Code for creating SDP answer below
+  const offer = roomSnapshot.data().offer;
+  console.log('Got offer:', offer);
+  await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+  const answer = await peerConnection.createAnswer();
+  console.log('Created answer:', answer);
+  await peerConnection.setLocalDescription(answer);
+
+  const roomWithAnswer = {
+    answer: {
+      type: answer.type,
+      sdp: answer.sdp,
+    },
+  };
+  await roomRef.update(roomWithAnswer);
+  // Code for creating SDP answer above
+
+  // Listening for remote ICE candidates below
+  roomRef.collection('callerCandidates').onSnapshot(snapshot => {
+    snapshot.docChanges().forEach(async change => {
+      if (change.type === 'added') {
+        let data = change.doc.data();
+        console.log(`Got new remote ICE candidate: ${JSON.stringify(data)}`);
+        await peerConnection.addIceCandidate(new RTCIceCandidate(data));
+      }
+    });
+  });
+  // Listening for remote ICE candidates above
 }
 
 async function openUserMedia(e) {
-  const stream = await navigator.mediaDevices.getUserMedia(
-      {video: true, audio: true});
-  document.querySelector('#localVideo').srcObject = stream;
-  localStream = stream;
-  remoteStream = new MediaStream();
-  document.querySelector('#remoteVideo').srcObject = remoteStream;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(
+        {video: true, audio: true});
+    document.querySelector('#localVideo').srcObject = stream;
+    localStream = stream;
+    remoteStream = new MediaStream();
+    document.querySelector('#remoteVideo').srcObject = remoteStream;
 
-  console.log('Stream:', document.querySelector('#localVideo').srcObject);
-  document.querySelector('#cameraBtn').disabled = true;
-  document.querySelector('#joinBtn').disabled = false;
-  document.querySelector('#createBtn').disabled = false;
-  document.querySelector('#hangupBtn').disabled = false;
+    console.log('Stream:', document.querySelector('#localVideo').srcObject);
+    document.querySelector('#cameraBtn').disabled = true;
+    document.querySelector('#joinBtn').disabled = false;
+    document.querySelector('#createBtn').disabled = false;
+    document.querySelector('#hangupBtn').disabled = false;
+  } catch (error) {
+    console.error('Error accessing camera/microphone:', error);
+    showError('Could not access camera or microphone. Please allow permissions and try again.');
+  }
 }
 
 async function hangUp(e) {
-  const tracks = document.querySelector('#localVideo').srcObject.getTracks();
-  tracks.forEach(track => {
-    track.stop();
-  });
+  const localVideo = document.querySelector('#localVideo');
+  if (localVideo.srcObject) {
+    localVideo.srcObject.getTracks().forEach(track => {
+      track.stop();
+    });
+  }
 
   if (remoteStream) {
     remoteStream.getTracks().forEach(track => track.stop());
@@ -213,7 +240,7 @@ async function hangUp(e) {
     peerConnection.close();
   }
 
-  document.querySelector('#localVideo').srcObject = null;
+  localVideo.srcObject = null;
   document.querySelector('#remoteVideo').srcObject = null;
   document.querySelector('#cameraBtn').disabled = false;
   document.querySelector('#joinBtn').disabled = true;
@@ -236,7 +263,7 @@ async function hangUp(e) {
     await roomRef.delete();
   }
 
-  document.location.reload(true);
+  document.location.reload();
 }
 
 function registerPeerConnectionListeners() {
@@ -253,7 +280,7 @@ function registerPeerConnectionListeners() {
     console.log(`Signaling state change: ${peerConnection.signalingState}`);
   });
 
-  peerConnection.addEventListener('iceconnectionstatechange ', () => {
+  peerConnection.addEventListener('iceconnectionstatechange', () => {
     console.log(
         `ICE connection state change: ${peerConnection.iceConnectionState}`);
   });
